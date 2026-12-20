@@ -1,102 +1,138 @@
 from __future__ import annotations
 
-from PyQt5.QtCore import QTimer
-from PyQt5.QtWidgets import QMainWindow, QMessageBox, QTabWidget
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
-from ppe_app.application.intelligence import IntelligenceService
+from ppe_app.application.intelligence import AssistantService, SmartWarningsService
 from ppe_app.application.recognition import RecognitionRunner
 from ppe_app.application.settings import SettingsService
-from ppe_app.domain.models import AlertLevel, EventRecord
-from ppe_app.infrastructure.persistence.events import SqliteEventRepository
-from ppe_app.presentation.detection.batch_page import BatchDetectionPage
-from ppe_app.presentation.detection.camera_page import CameraDetectionPage
-from ppe_app.presentation.detection.photo_page import PhotoDetectionPage
-from ppe_app.presentation.detection.video_page import VideoDetectionPage
-from ppe_app.presentation.intelligence.assistant import AssistantPage
-from ppe_app.presentation.intelligence.warnings import IntelligenceWarningsPage
-from ppe_app.presentation.labels import APP_TITLE
-from ppe_app.presentation.pages.records import RecordsPage
-from ppe_app.presentation.pages.settings import SettingsPage
-from ppe_app.presentation.pages.warnings import WarningsPage
-from ppe_app.presentation.style import APP_STYLE
+from ppe_app.domain.models import Region
+
+from .detection import BatchPage, CameraPage, PhotoPage, VideoPage
+from .intelligence import AssistantPage, SmartWarningsPage
+from .labels import APP_TITLE, SOURCE_LABELS
+from .pages.records import RecordsPage
+from .pages.settings import SettingsPage
+from .pages.warnings import WarningsPage
+from .style import WINDOW_STYLE
 
 
 class MainWindow(QMainWindow):
     def __init__(
         self,
         runner: RecognitionRunner,
-        events: SqliteEventRepository,
-        settings: SettingsService,
-        model_path,
-        intelligence: IntelligenceService,
-        save_api_key,
+        settings_service: SettingsService,
+        assistant_service: AssistantService,
+        warnings_service: SmartWarningsService,
     ):
         super().__init__()
-        self._events = events
-        self._settings = settings
-        self._warning_count = 0
         self.setWindowTitle(APP_TITLE)
         self.resize(1280, 820)
-        self.setStyleSheet(APP_STYLE)
+        self.setMinimumSize(1080, 700)
+        self.setStyleSheet(WINDOW_STYLE)
 
-        self.tabs = QTabWidget()
-        self.photo_page = PhotoDetectionPage(runner, events, settings)
-        self.video_page = VideoDetectionPage(runner, events, settings)
-        self.camera_page = CameraDetectionPage(runner, events, settings)
-        self.batch_page = BatchDetectionPage(runner, events, settings)
-        self.warnings_page = WarningsPage(events)
-        self.intelligence_warnings_page = IntelligenceWarningsPage(events, intelligence)
-        self.records_page = RecordsPage(events)
-        self.settings_page = SettingsPage(settings, model_path, save_api_key)
-        self.assistant_page = AssistantPage(events, intelligence)
-        for page, title in [
-            (self.photo_page, "照片识别"),
-            (self.video_page, "视频识别"),
-            (self.camera_page, "摄像头识别"),
-            (self.batch_page, "批量识别"),
-            (self.warnings_page, "预警"),
-            (self.intelligence_warnings_page, "智能预警"),
-            (self.records_page, "识别记录"),
-            (self.assistant_page, "智能助手"),
-            (self.settings_page, "设置"),
-        ]:
-            self.tabs.addTab(page, title)
-        self.setCentralWidget(self.tabs)
-        self.statusBar().showMessage("就绪")
-        self.statusBar().setStyleSheet("QStatusBar { color: #475569; }")
-        self.settings_page.settings_saved.connect(self._refresh_detection_settings)
-        self.warnings_page.rule_requested.connect(lambda: self.tabs.setCurrentWidget(self.settings_page))
-        self.intelligence_warnings_page.records_changed.connect(self.records_page.reload)
-        self.records_page.records_changed.connect(self.warnings_page.reload)
-        self.tabs.currentChanged.connect(self._on_tab_changed)
-        QTimer.singleShot(0, self._refresh_detection_settings)
+        self._settings_service = settings_service
+        self._runner = runner
+        self._active_region: Region | None = None
+        self._detection_pages: dict[str, object] = {}
+
+        self._tabs = QTabWidget()
+        self._tabs.setDocumentMode(True)
+        self._tabs.currentChanged.connect(self._on_tab_changed)
+
+        self._photo_page = PhotoPage(runner, settings_service.get)
+        self._video_page = VideoPage(runner, settings_service.get)
+        self._camera_page = CameraPage(runner, settings_service.get)
+        self._batch_page = BatchPage(runner, settings_service.get)
+        for mode, page in (
+            ("image", self._photo_page),
+            ("video", self._video_page),
+            ("camera", self._camera_page),
+            ("batch", self._batch_page),
+        ):
+            page.region_selected.connect(self._set_region)
+            page.record_changed.connect(self._refresh_records)
+            self._detection_pages[mode] = page
+
+        self._warnings_page = WarningsPage()
+        self._records_page = RecordsPage()
+        self._smart_warnings_page = SmartWarningsPage(warnings_service)
+        self._assistant_page = AssistantPage(assistant_service)
+        self._settings_page = SettingsPage(settings_service)
+
+        self._tabs.addTab(self._photo_page, SOURCE_LABELS["image"] + "识别")
+        self._tabs.addTab(self._video_page, SOURCE_LABELS["video"] + "识别")
+        self._tabs.addTab(self._camera_page, SOURCE_LABELS["camera"] + "识别")
+        self._tabs.addTab(self._batch_page, SOURCE_LABELS["batch"] + "识别")
+        self._tabs.addTab(self._warnings_page, "预警")
+        self._tabs.addTab(self._smart_warnings_page, "智能预警")
+        self._tabs.addTab(self._records_page, "识别记录")
+        self._tabs.addTab(self._assistant_page, "智能助手")
+        self._tabs.addTab(self._settings_page, "设置")
+
+        content = QWidget()
+        content.setObjectName("ppeContent")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.addWidget(self._tabs)
+        self.setCentralWidget(content)
+
+        self._alert_status = QLabel("本次预警 0 次")
+        self._alert_status.setObjectName("alertStatus")
+        self._alert_status.setProperty("alertLevel", "notice")
+        self.statusBar().addPermanentWidget(self._alert_status)
+
+        self._warnings_page.warning_received.connect(self._on_warning)
+        self._records_page.records_changed.connect(self._refresh_warnings)
+        self._smart_warnings_page.warnings_changed.connect(self._refresh_warnings)
+        self._settings_page.settings_saved.connect(self._on_settings_saved)
+        self._refresh_records()
+        self._refresh_warnings()
 
     def _on_tab_changed(self, index: int) -> None:
-        page = self.tabs.widget(index)
-        if page in (self.warnings_page, self.intelligence_warnings_page, self.records_page):
-            page.reload()
+        widget = self._tabs.widget(index)
+        if widget is self._records_page:
+            self._refresh_records()
+        elif widget is self._warnings_page:
+            self._refresh_warnings()
+        elif widget is self._smart_warnings_page:
+            self._smart_warnings_page.refresh()
+        elif widget is self._assistant_page:
+            self._assistant_page.refresh()
 
-    def _refresh_detection_settings(self) -> None:
-        settings = self._settings.snapshot()
-        for page in (self.photo_page, self.video_page, self.camera_page, self.batch_page):
-            page.update_settings(settings)
+    def _set_region(self, region) -> None:
+        self._active_region = region
+        for page in self._detection_pages.values():
+            page.set_region(region)
 
-    def on_warning(self, event: EventRecord) -> None:
-        self._warning_count += 1
-        level = event.alert_level or AlertLevel.NOTICE
-        self.statusBar().showMessage(f"本次预警 {self._warning_count} 次 · {level.label}", 8000)
-        self.warnings_page.reload()
-        self.records_page.reload()
+    def _on_warning(self, event) -> None:
+        self._warnings_page.add_event(event)
+        self._refresh_warnings()
 
-    def on_record_changed(self) -> None:
-        self.warnings_page.reload()
-        self.records_page.reload()
+    def _refresh_records(self) -> None:
+        self._records_page.refresh()
 
-    def on_storage_error(self, message: str) -> None:
-        self.statusBar().showMessage(message, 10000)
-        QMessageBox.warning(self, "存储提示", message)
+    def _refresh_warnings(self) -> None:
+        events = self._warnings_page.events()
+        self._alert_status.setText(f"本次预警 {len(events)} 次")
+        level = events[0].alert_level.value if events else "notice"
+        self._alert_status.setProperty("alertLevel", level)
+        self._alert_status.style().unpolish(self._alert_status)
+        self._alert_status.style().polish(self._alert_status)
+
+    def _on_settings_saved(self) -> None:
+        for page in self._detection_pages.values():
+            page.set_region(self._active_region)
 
     def closeEvent(self, event) -> None:
-        for page in (self.photo_page, self.video_page, self.camera_page, self.batch_page):
-            page.stop_run()
+        for page in self._detection_pages.values():
+            if page.is_running():
+                page.stop()
         super().closeEvent(event)
