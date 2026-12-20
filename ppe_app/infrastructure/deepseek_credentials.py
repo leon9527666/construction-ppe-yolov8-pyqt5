@@ -26,8 +26,8 @@ def _protect_data(data: bytes, *, encrypt: bool) -> bytes:
     crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
     operation = crypt32.CryptProtectData if encrypt else crypt32.CryptUnprotectData
     operation.argtypes = [
-        ctypes.POINTER(_DataBlob), ctypes.c_void_p, ctypes.c_void_p,
-        ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_DataBlob),
+        ctypes.POINTER(_DataBlob), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+        ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_DataBlob),
     ]
     operation.restype = wintypes.BOOL
     if not operation(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(output)):

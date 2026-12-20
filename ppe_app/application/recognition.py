@@ -99,16 +99,16 @@ class RecognitionRunner:
             capture = self._media.open_capture(capture_source)
         except (OSError, ValueError) as error:
             raise RecognitionError(f"无法打开{source_label}。") from error
-        if not capture.isOpened():
-            raise RecognitionError(f"无法打开{source_label}。")
-
-        total = capture.frame_count if is_video else 0
-        fps = capture.fps if is_video else 0
-        interval = 1 / fps if 1 <= fps <= 240 else 0
-        callbacks.progress(0, total, "正在识别视频。" if is_video else "摄像头运行中。")
-
         frames = 0
         try:
+            if not capture.isOpened():
+                raise RecognitionError(f"无法打开{source_label}。")
+
+            total = capture.frame_count if is_video else 0
+            fps = capture.fps if is_video else 0
+            interval = 1 / fps if 1 <= fps <= 240 else 0
+            callbacks.progress(0, total, "正在识别视频。" if is_video else "摄像头运行中。")
+
             while not control.stopped:
                 started = monotonic()
                 try:

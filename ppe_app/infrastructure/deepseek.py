@@ -33,7 +33,7 @@ class DeepSeekError(IntelligenceError):
 
 
 class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, request, file, code, message, headers, newurl):
+    def redirect_request(self, request, file, code, message, headers, new_url):
         # The Authorization header belongs only to the official chat endpoint.
         return None
 
