@@ -1,1 +1,1 @@
-"""PyQt5 presentation layer."""
+"""PyQt5 desktop interface."""
