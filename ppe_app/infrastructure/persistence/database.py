@@ -51,7 +51,8 @@ class SqliteDatabase:
             )
             connection.execute(
                 """
-                UPDATE detection_events SET alert_level = CASE WHEN violation_count >= 3 THEN 'warning' ELSE 'notice' END
+                UPDATE detection_events
+                SET alert_level = CASE WHEN violation_count >= 3 THEN 'warning' ELSE 'notice' END
                 WHERE violation_count > 0
                 """
             )

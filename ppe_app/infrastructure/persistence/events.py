@@ -147,7 +147,7 @@ class SqliteEventRepository:
                 tuple(json.loads(row["violation_types"])), row["violation_count"],
                 str(self._database.data_dir / row["capture_path"])
                 if row["capture_path"] else "",
-                AlertLevel(row["alert_level"]) if row["alert_level"] else None,
+                AlertLevel(row["alert_level"]) if row["alert_level"] is not None else None,
                 row["violation_seconds"],
             )
             for row in rows
