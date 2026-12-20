@@ -1,12 +1,8 @@
-"""Detection pages and their shared preview/worker components."""
+"""Qt pages for the four recognition input modes."""
 
-from .base_page import DetectionPage
-from .batch_page import BatchDetectionPage
-from .camera_page import CameraDetectionPage
-from .photo_page import PhotoDetectionPage
-from .video_page import VideoDetectionPage
+from .batch_page import BatchPage
+from .camera_page import CameraPage
+from .photo_page import PhotoPage
+from .video_page import VideoPage
 
-__all__ = [
-    "DetectionPage", "BatchDetectionPage", "CameraDetectionPage",
-    "PhotoDetectionPage", "VideoDetectionPage",
-]
+__all__ = ["BatchPage", "CameraPage", "PhotoPage", "VideoPage"]
