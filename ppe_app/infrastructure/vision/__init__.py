@@ -1,1 +1,1 @@
-"""Vision adapters for detection, media, and annotation."""
+"""OpenCV media and ONNX Runtime adapters."""
